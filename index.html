@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>نظام حضور الموظفين — QR (نسخة محسّنة)</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600&display=swap" rel="stylesheet">
+<!-- توليد QR -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<!-- قراءة QR من الكاميرا/الصور -->
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<style>
+  :root{
+    --brand:#0d6efd;--brand-700:#0b5ed7;--bg:#fafafa;--card:#f6f6f6;--text:#222;--muted:#666;
+    --ok:linear-gradient(135deg,#00b67a,#00905a);--err:linear-gradient(135deg,#e63946,#c1121f);--info:linear-gradient(135deg,#457b9d,#1d3557);
+  }
+  *{box-sizing:border-box}
+  body{font-family:"Cairo",sans-serif;background:var(--bg);color:var(--text);padding:20px;line-height:1.6}
+  h1,h2,h3{margin-top:0}
+  .row{display:grid;grid-template-columns:1fr;gap:14px}
+  @media(min-width:900px){.row{grid-template-columns:1.1fr 1fr}}
+  section{background:var(--card);padding:14px;border-radius:12px}
+  button{background:var(--brand);color:#fff;border:none;padding:10px 14px;margin:4px;border-radius:10px;cursor:pointer}
+  button:hover{background:var(--brand-700)}
+  input,select{padding:8px;border:1px solid #ccc;border-radius:8px;margin:4px}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{border:1px solid #ddd;padding:8px;text-align:center}
+  th{background:#f0f0f0}
+  footer{margin-top:30px;text-align:center;font-size:14px;color:var(--muted)}
+  .muted{color:var(--muted)}
+  .flex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .qr-box{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;background:#eee}
+  /* Toasts */
+  #toast-container{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:8px}
+  .toast{min-width:260px;max-width:340px;background:rgba(25,25,25,.9);color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.4);display:flex;align-items:center;gap:10px;opacity:0;transform:translateY(8px);transition:.35s}
+  .toast.show{opacity:1;transform:translateY(0)}
+  .toast.success{background:var(--ok)}.toast.error{background:var(--err)}.toast.info{background:var(--info)}
+  .toast-close{margin-left:auto;cursor:pointer;opacity:.85}
+  .toast-close:hover{opacity:1}
+  .video-wrap{display:grid;grid-template-columns:1fr;gap:10px}
+  video{width:100%;max-height:320px;border-radius:12px;background:#000}
+  canvas{display:none}
+</style>
+</head>
+<body>
+<h1>📋 نظام حضور الموظفين — QR</h1>
+<p class="muted">وجّه الكاميرا نحو رمز الموظف لتسجيل الدخول أو الخروج. يدعم العمل بدون إنترنت (LocalStorage).</p>
+
+<div class="row">
+  <!-- الماسح بالكاميرا + اليوم -->
+  <section>
+    <h3>🎥 مسح QR بالكاميرا</h3>
+    <div class="flex">
+      <button id="btn-start">تشغيل الكاميرا</button>
+      <button id="btn-stop" disabled>إيقاف</button>
+      <label>الكاميرا:
+        <select id="camera-select"></select>
+      </label>
+      <input type="file" id="file-input" accept="image/*" title="اختيار صورة تحتوي على QR"/>
+    </div>
+    <div class="video-wrap" style="margin-top:8px">
+      <video id="video" playsinline muted></video>
+      <canvas id="capture"></canvas>
+    </div>
+    <p class="muted">بديل سريع: حمّل صورة رمز عبر الزر لاستخراج البيانات.</p>
+
+    <h3 style="margin-top:16px">📅 سجلات اليوم</h3>
+    <div class="flex">
+      <button id="export-today">تنزيل CSV اليوم</button>
+      <span class="pill" id="today-date"></span>
+    </div>
+    <table id="today-table">
+      <thead>
+        <tr>
+          <th>الوقت</th>
+          <th>المعرّف</th>
+          <th>الاسم</th>
+          <th>العملية</th>
+          <th>التأخير (د)</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- توليد رموز + الإعدادات + التصدير -->
+  <section>
+    <h3>🧩 توليد QR للموظف</h3>
+    <div class="qr-box">
+      <label>الاسم: <input id="gen-name" value="نور"/></label>
+      <label>المعرّف (ID): <input id="gen-id" value="EMP001"/></label>
+    </div>
+    <div class="flex">
+      <button id="gen-in">توليد QR دخول</button>
+      <button id="gen-out">توليد QR خروج</button>
+    </div>
+    <div id="qr-output" style="margin-top:10px"></div>
+
+    <hr/>
+    <h3>⚙️ الإعدادات</h3>
+    <div class="flex">
+      <label>بداية الدوام: <input type="time" id="startTime"/></label>
+      <label>نهاية الدوام: <input type="time" id="endTime"/></label>
+      <label>دقائق السماح: <input type="number" id="grace" min="0" value="0" style="width:100px"/></label>
+      <button id="save-settings">حفظ</button>
+    </div>
+    <p class="muted">يُستخدم حساب التأخير فقط عند تسجيل <b>الدخول</b>.</p>
+
+    <hr/>
+    <h3>📦 تصدير السجلات حسب التاريخ</h3>
+    <div class="flex">
+      <label>من: <input type="date" id="startDate"></label>
+      <label>إلى: <input type="date" id="endDate"></label>
+      <button id="export-range">تنزيل CSV</button>
+    </div>
+  </section>
+</div>
+
+<footer>© 2025 — نظام حضور | تصميم: نور حميد</footer>
+<div id="toast-container"></div>
+
+<script>
+/* ===== إشعارات Toast ===== */
+function showToast(msg,type='info'){
+  const container=document.getElementById('toast-container');
+  const el=document.createElement('div');
+  el.className=`toast ${type}`;
+  const icon=type==='success'?'✅':type==='error'?'❌':'ℹ️';
+  el.innerHTML=`<span>${icon}</span><span>${msg}</span><span class="toast-close">✖</span>`;
+  container.appendChild(el);
+  requestAnimationFrame(()=>el.classList.add('show'));
+  el.querySelector('.toast-close').onclick=()=>el.remove();
+  setTimeout(()=>{el.classList.remove('show');setTimeout(()=>el.remove(),350)},4600);
+}
+
+/* ===== مفاتيح التخزين ===== */
+const SETTINGS_KEY='attendance_settings';
+const DEFAULT_SETTINGS={startTime:'09:00',endTime:'17:00',graceMinutes:0};
+function loadSettings(){try{const s=JSON.parse(localStorage.getItem(SETTINGS_KEY));return s?{...DEFAULT_SETTINGS,...s}:DEFAULT_SETTINGS;}catch(e){return DEFAULT_SETTINGS}}
+function saveSettings(s){localStorage.setItem(SETTINGS_KEY,JSON.stringify(s));}
+function getTodayKey(date=new Date()){const y=date.getFullYear();const m=String(date.getMonth()+1).padStart(2,'0');const d=String(date.getDate()).padStart(2,'0');return `attendance_${y}-${m}-${d}`}
+function getRecordsByDate(d){return JSON.parse(localStorage.getItem(getTodayKey(d))||'[]')}
+function saveRecord(rec){const key=getTodayKey(new Date(rec.time));const arr=JSON.parse(localStorage.getItem(key)||'[]');arr.push(rec);localStorage.setItem(key,JSON.stringify(arr))}
+function getTodayRecords(){return getRecordsByDate(new Date())}
+
+/* ===== أدوات مساعدة ===== */
+function parseQRText(text){try{const o=JSON.parse(text);if(o&&o.type&&o.id)return o}catch(_){}return null}
+function latestRecord(records, id, type){for(let i=records.length-1;i>=0;i--){const r=records[i];if(r.id===id && (!type || r.type===type))return r}return null}
+function calcDelay(startTimeStr, now, graceMinutes){const [h,m]=startTimeStr.split(':').map(Number);const start=new Date(now);start.setHours(h,m,0,0);let diff=Math.round((now-start)/60000);diff=Math.max(0,diff - (graceMinutes||0));return diff}
+function fmtTime(iso){try{return new Date(iso).toLocaleTimeString('ar-IQ',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}catch(_){return iso}}
+
+/* ===== منع التكرار السريع ===== */
+const RECENT_SCAN_MS=10*1000;const recentScanMap={};
+
+/* ===== منطق المعالجة بعد قراءة QR ===== */
+function handleScanPayload(raw){const parsed=parseQRText(raw);if(!parsed){showToast('رمز QR غير صالح.','error');return}
+  const {id,name='',type}=parsed;const now=Date.now();if(recentScanMap[id] && (now-recentScanMap[id] < RECENT_SCAN_MS)){showToast('تم المسح قبل قليل — انتظر ثواني.','info');return}recentScanMap[id]=now;
+  if(!['IN','OUT'].includes(type)){showToast('نوع العملية غير معروف (IN/OUT).','error');return}
+  const todayRecords=getTodayRecords();
+  const hasIn=!!latestRecord(todayRecords,id,'IN');
+  const hasOut=!!latestRecord(todayRecords,id,'OUT');
+  if(type==='IN' && hasIn){showToast('تم تسجيل الدخول مسبقًا اليوم.','error');return}
+  if(type==='OUT' && hasOut){showToast('تم تسجيل الخروج مسبقًا اليوم.','error');return}
+  if(type==='OUT' && !hasIn){showToast('لا يمكن تسجيل خروج قبل الدخول!','error');return}
+
+  const settings=loadSettings();
+  const nowDate=new Date();
+  const delayMin = (type==='IN') ? calcDelay(settings.startTime, nowDate, settings.graceMinutes) : 0;
+  const record={id,name,type,time:nowDate.toISOString(),delay:delayMin};
+  saveRecord(record);
+  showToast(`${type==='IN'?'دخول':'خروج'} ${name||id} تم بنجاح ✅`,'success');
+  renderToday();
+}
+
+/* ===== واجهة التوليد ===== */
+const outDiv=document.getElementById('qr-output');
+function generateEmployeeQR(type){const name=document.getElementById('gen-name').value||'';const id=document.getElementById('gen-id').value||'';if(!id){showToast('اكتب المعرّف أولاً.','error');return}
+  const payload=JSON.stringify({type,id,name});outDiv.innerHTML='';const qrDiv=document.createElement('div');outDiv.appendChild(qrDiv);new QRCode(qrDiv,{text:payload,width:180,height:180});showToast(`تم توليد رمز ${type==='IN'?'دخول':'خروج'} لـ ${name||id}`,'info');}
+
+document.getElementById('gen-in').addEventListener('click',()=>generateEmployeeQR('IN'));
+(document.getElementById('gen-out')).addEventListener('click',()=>generateEmployeeQR('OUT'));
+
+/* ===== الإعدادات ===== */
+const startTimeEl=document.getElementById('startTime');
+const endTimeEl=document.getElementById('endTime');
+const graceEl=document.getElementById('grace');
+function loadSettingsToUI(){const s=loadSettings();startTimeEl.value=s.startTime;endTimeEl.value=s.endTime;graceEl.value=s.graceMinutes||0}
+loadSettingsToUI();
+
+document.getElementById('save-settings').addEventListener('click',()=>{const s={startTime:startTimeEl.value||'09:00',endTime:endTimeEl.value||'17:00',graceMinutes:Math.max(0,parseInt(graceEl.value||0))};saveSettings(s);showToast('تم حفظ الإعدادات.','success')});
+
+/* ===== عرض سجلات اليوم + تصدير اليوم ===== */
+const todayBadge=document.getElementById('today-date');
+const todayTableBody=document.querySelector('#today-table tbody');
+function renderToday(){const now=new Date();const key=getTodayKey(now).split('_')[1];todayBadge.textContent=`اليوم: ${key}`;const rows=getTodayRecords();todayTableBody.innerHTML='';rows.forEach(r=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${fmtTime(r.time)}</td><td>${r.id}</td><td>${r.name||'-'}</td><td>${r.type}</td><td>${r.delay||0}</td>`;todayTableBody.appendChild(tr)})}
+renderToday();
+
+document.getElementById('export-today').addEventListener('click',()=>{const d=new Date();exportCSVRange(keyDate(d),keyDate(d))});
+function keyDate(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate()).toISOString().slice(0,10)}
+
+/* ===== تصدير CSV للنطاق ===== */
+function exportCSVRange(startDate,endDate){if(!startDate||!endDate){showToast('اختر تاريخ البداية والنهاية.','error');return}
+  const start=new Date(startDate);const end=new Date(endDate);const rows=[];for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1)){const dayKey=getTodayKey(d);const recs=JSON.parse(localStorage.getItem(dayKey)||'[]');recs.forEach(r=>rows.push({date:dayKey.split('_')[1],...r}))}
+  if(rows.length===0){showToast('لا توجد سجلات في هذه الفترة.','error');return}
+  let csv='التاريخ,المعرّف,الاسم,العملية,الوقت,التأخير\n';rows.forEach(r=>{const t=new Date(r.time).toLocaleTimeString('ar-IQ',{hour:'2-digit',minute:'2-digit',second:'2-digit'});csv+=`${r.date},${r.id},${r.name||''},${r.type},${t},${r.delay||0}\n`})
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`سجلات_${startDate}_إلى_${endDate}.csv`;document.body.appendChild(link);link.click();link.remove();showToast('تم تنزيل ملف CSV بنجاح ✅','success')}
+
+document.getElementById('export-range').addEventListener('click',()=>exportCSVRange(document.getElementById('startDate').value,document.getElementById('endDate').value));
+
+/* ===== الماسح عبر الكاميرا (getUserMedia + jsQR) ===== */
+const video=document.getElementById('video');
+const canvas=document.getElementById('capture');
+const ctx=canvas.getContext('2d');
+const cameraSelect=document.getElementById('camera-select');
+const btnStart=document.getElementById('btn-start');
+const btnStop=document.getElementById('btn-stop');
+let stream=null;let rafId=null;let lastDecoded='';let sameCount=0;
+
+async function listCameras(){try{const devices=await navigator.mediaDevices.enumerateDevices();const cams=devices.filter(d=>d.kind==='videoinput');cameraSelect.innerHTML='';cams.forEach((c,i)=>{const opt=document.createElement('option');opt.value=c.deviceId;opt.textContent=c.label||`كاميرا ${i+1}`;cameraSelect.appendChild(opt)});if(cams.length===0){showToast('لم يتم العثور على كاميرا.','error')}}catch(e){/* ignore */}}
+
+async function startCamera(){try{
+  await listCameras();
+  const deviceId=cameraSelect.value || undefined;
+  const constraints=deviceId?{video:{deviceId:{exact:deviceId}}}:{video:{facingMode:'environment'}};
+  stream=await navigator.mediaDevices.getUserMedia(constraints);
+  video.srcObject=stream;await video.play();
+  btnStart.disabled=true;btnStop.disabled=false;
+  scanLoop();
+  showToast('تم تشغيل الكاميرا.','success');
+}catch(err){console.error(err);showToast('تعذّر الوصول للكاميرا — تأكد من الصلاحيات و HTTPS.','error')}}
+
+function stopCamera(){try{if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(rafId)cancelAnimationFrame(rafId);btnStart.disabled=false;btnStop.disabled=true;showToast('تم إيقاف الكاميرا.','info')}catch(_){}}
+
+function scanLoop(){if(!video.videoWidth){rafId=requestAnimationFrame(scanLoop);return}
+  canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+  const imgData=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const code=jsQR(imgData.data,imgData.width,imgData.height,{inversionAttempts:'dontInvert'});
+  if(code && code.data){const data=code.data; if(data===lastDecoded){sameCount++;} else {lastDecoded=data;sameCount=1}
+    if(sameCount===2){handleScanPayload(data);sameCount=0}
+  }
+  rafId=requestAnimationFrame(scanLoop)
+}
+
+btnStart.addEventListener('click',startCamera);
+btnStop.addEventListener('click',stopCamera);
+
+/* ===== مسح من صورة مرفوعة ===== */
+const fileInput=document.getElementById('file-input');
+fileInput.addEventListener('change',async (e)=>{const file=e.target.files&&e.target.files[0];if(!file)return;const img=new Image();img.onload=()=>{canvas.width=img.width;canvas.height=img.height;ctx.drawImage(img,0,0);const d=ctx.getImageData(0,0,canvas.width,canvas.height);const res=jsQR(d.data,d.width,d.height);if(res&&res.data){handleScanPayload(res.data)}else{showToast('لم يتم العثور على QR في الصورة.','error')}};img.src=URL.createObjectURL(file)});
+
+/* ===== تهيئة التاريخ في شارة اليوم ===== */
+(function initDates(){const today=new Date();const iso= today.toISOString().slice(0,10);document.getElementById('startDate').value=iso;document.getElementById('endDate').value=iso;renderToday()})();
+
+</script>
+</body>
+</html>
